@@ -1,0 +1,14 @@
+// Next.js 經 OpenNext 轉成 Cloudflare Worker。密鑰用 `wrangler secret put` 設定，不要寫在這裡
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "investment-dev",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "investment-dev" }],
+  "observability": { "enabled": true }
+}
