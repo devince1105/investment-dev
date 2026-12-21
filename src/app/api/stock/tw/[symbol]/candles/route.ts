@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { addDays, candleWindows, taipeiDate } from '@/lib/twCandleWindows';
+import { getMarketData, normalizeTwSymbol } from '@/server/marketData';
 
-// Fugle's /historical/candles endpoint caps a single request's from→to
-// span to roughly 1 year. Anything wider returns a 400 with no `data`
-// field, which previously made 1D/1W/1M charts silently render as empty.
-// We chunk into ≤ CHUNK_DAYS windows and concatenate.
-const CHUNK_DAYS = 365;
+export const dynamic = 'force-dynamic';
 
 // How many calendar days of history we want per period, tuned to what
 // the client actually plots (1D/1W slice to 120 points; 1M takes all).
@@ -14,27 +12,9 @@ const RANGE_BY_PERIOD: Record<string, number> = {
   '1M': 2600,  // ~ 7+ years → ~85 monthly candles
 };
 
-// Format a Date as YYYY-MM-DD in Asia/Taipei, so "today" doesn't flip
-// back a day for users in TPE when the server clock is UTC.
-function tpeDateString(d: Date): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Taipei',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(d);
-  const y = parts.find((p) => p.type === 'year')!.value;
-  const m = parts.find((p) => p.type === 'month')!.value;
-  const day = parts.find((p) => p.type === 'day')!.value;
-  return `${y}-${m}-${day}`;
-}
-
-function addDays(iso: string, days: number): string {
-  // iso is YYYY-MM-DD; treat as UTC midnight so arithmetic is stable.
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().split('T')[0];
-}
+const INTRADAY_TTL_MS = 60_000;
+const CURRENT_YEAR_TTL_MS = 5 * 60_000;
+const CLOSED_YEAR_TTL_MS = 3 * 24 * 60 * 60_000;
 
 type FugleCandle = {
   date?: string;
@@ -46,142 +26,107 @@ type FugleCandle = {
   volume?: number;
 };
 
-type FugleResponse = {
-  data?: FugleCandle[];
-  message?: string;
-  statusCode?: number;
+type CandleResult = {
+  data: FugleCandle[];
+  stale: boolean;
+  failure?: { status: number; error: string; retryAfterSec?: number };
 };
 
-async function fetchWindow(
-  symbol: string,
-  from: string,
-  to: string,
-  apiKey: string
-): Promise<{ data: FugleCandle[]; error?: string }> {
-  const url = `https://api.fugle.tw/marketdata/v1.0/stock/historical/candles/${symbol}?from=${from}&to=${to}`;
-  const res = await fetch(url, {
-    headers: { 'X-API-KEY': apiKey },
-    cache: 'no-store',
-  });
-  const json = (await res.json().catch(() => ({}))) as FugleResponse;
-  if (!res.ok || !Array.isArray(json.data)) {
-    return {
-      data: [],
-      error: json.message || `Fugle ${res.status}`,
-    };
-  }
-  return { data: json.data };
+async function fetchCandles(category: 'intraday' | 'historical', path: string, ttlMs: number): Promise<CandleResult> {
+  const result = await getMarketData().fetchFugle({ category, path, ttlMs });
+  if (!result.ok) return { data: [], stale: false, failure: result };
+  const json = JSON.parse(result.body);
+  return { data: Array.isArray(json.data) ? json.data : [], stale: result.cache === 'STALE' };
+}
+
+function fetchHistory(symbol: string, from: string, to: string, ttlMs: number) {
+  return fetchCandles('historical', `historical/candles/${symbol}?from=${from}&to=${to}`, ttlMs);
+}
+
+const pick = (c: FugleCandle, time: string) => ({
+  time,
+  open: c.open,
+  high: c.high,
+  low: c.low,
+  close: c.close,
+  volume: c.volume,
+});
+
+/** 完全沒有資料可以畫時，把上游的狀態告訴前端 */
+function failed(symbol: string, period: string, failure: NonNullable<CandleResult['failure']>) {
+  return NextResponse.json(
+    { symbol, period, chartData: [], error: failure.error },
+    {
+      status: failure.status,
+      headers: failure.retryAfterSec ? { 'Retry-After': String(failure.retryAfterSec) } : undefined,
+    }
+  );
 }
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ symbol: string }> }
 ) {
-  const { symbol } = await params;
+  const symbol = normalizeTwSymbol((await params).symbol);
   const period = request.nextUrl.searchParams.get('period') || '1D';
-
-  const apiKey = process.env.FUGLE_API_KEY || '';
-
-  if (!apiKey) {
-    return NextResponse.json({ error: 'FUGLE_API_KEY is not configured' }, { status: 500 });
-  }
+  if (!symbol) return NextResponse.json({ error: 'Invalid symbol' }, { status: 400 });
 
   try {
     const now = new Date();
-    const todayStr = tpeDateString(now);
+    const today = taipeiDate(now);
 
-    // ── Intraday (5-min) branch, with weekend/holiday backfill ──
+    // ── Intraday branch, with weekend/holiday backfill ──
     if (period === '1H') {
-      const intradayUrl = `https://api.fugle.tw/marketdata/v1.0/stock/intraday/candles/${symbol}`;
-      const res = await fetch(intradayUrl, {
-        headers: { 'X-API-KEY': apiKey },
-        cache: 'no-store',
-      });
-      const data = (await res.json().catch(() => ({}))) as FugleResponse;
-      let rawData = Array.isArray(data.data) ? data.data : [];
+      const path = `intraday/candles/${symbol}`;
+      let result = await fetchCandles('intraday', path, INTRADAY_TTL_MS);
 
-      if (rawData.length === 0) {
+      if (result.data.length === 0 && !result.failure) {
         // Find the most recent trading day via a short historical query.
-        const from = addDays(todayStr, -10);
-        const hist = await fetchWindow(symbol, from, todayStr, apiKey);
-        if (hist.data.length > 0) {
-          // Fugle returns historical in descending order; first entry = latest trading day.
-          const lastDate = hist.data[0].date;
-          if (lastDate) {
-            const fbRes = await fetch(`${intradayUrl}?date=${lastDate}`, {
-              headers: { 'X-API-KEY': apiKey },
-              cache: 'no-store',
-            });
-            const fbJson = (await fbRes.json().catch(() => ({}))) as FugleResponse;
-            rawData = Array.isArray(fbJson.data) ? fbJson.data : [];
-          }
-        }
+        // Fugle returns historical in descending order; first entry = latest trading day.
+        const recent = await fetchHistory(symbol, addDays(today, -10), today, CURRENT_YEAR_TTL_MS);
+        const lastDate = recent.data[0]?.date;
+        if (lastDate) result = await fetchCandles('intraday', `${path}?date=${lastDate}`, INTRADAY_TTL_MS);
       }
 
-      const normalized = rawData.map((c) => ({
-        time: c.time || c.date || now.toISOString(),
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close,
-        volume: c.volume,
-      }));
-      return NextResponse.json({ symbol, period, chartData: normalized });
-    }
-
-    // ── Historical (1D / 1W / 1M) with chunked pagination ──
-    const totalDays = RANGE_BY_PERIOD[period] ?? RANGE_BY_PERIOD['1D'];
-    const startStr = addDays(todayStr, -totalDays);
-
-    // Build [from, to] chunks of at most CHUNK_DAYS.
-    const chunks: Array<{ from: string; to: string }> = [];
-    let cursor = startStr;
-    while (cursor <= todayStr) {
-      const end = addDays(cursor, CHUNK_DAYS - 1);
-      const to = end < todayStr ? end : todayStr;
-      chunks.push({ from: cursor, to });
-      cursor = addDays(to, 1);
-    }
-
-    const results = await Promise.all(
-      chunks.map((c) => fetchWindow(symbol, c.from, c.to, apiKey))
-    );
-
-    // Surface API-level errors (e.g. bad symbol) when no window returned data.
-    const combined = results.flatMap((r) => r.data);
-    if (combined.length === 0) {
-      const firstErr = results.find((r) => r.error)?.error;
+      if (result.failure) return failed(symbol, period, result.failure);
       return NextResponse.json({
         symbol,
         period,
-        chartData: [],
-        error: firstErr || 'No historical data returned',
+        chartData: result.data.map((c) => pick(c, c.time || c.date || now.toISOString())),
+        stale: result.stale,
       });
     }
 
-    // Dedupe by date (chunks are non-overlapping, but be defensive), normalize, sort asc.
-    const seen = new Set<string>();
-    const normalized = combined
-      .map((c) => ({
-        time: c.date,
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close,
-        volume: c.volume,
-      }))
-      .filter((c) => {
-        if (!c.time || c.open === undefined) return false;
-        if (seen.has(c.time)) return false;
-        seen.add(c.time);
-        return true;
-      })
-      .sort((a: any, b: any) => (a.time! < b.time! ? -1 : a.time! > b.time! ? 1 : 0));
+    // ── Historical (1D / 1W / 1M) ──
+    const start = addDays(today, -(RANGE_BY_PERIOD[period] ?? RANGE_BY_PERIOD['1D']));
+    const results = await Promise.all(
+      candleWindows(start, today).map((w) =>
+        fetchHistory(symbol, w.from, w.to, w.closed ? CLOSED_YEAR_TTL_MS : CURRENT_YEAR_TTL_MS)
+      )
+    );
 
-    return NextResponse.json({ symbol, period, chartData: normalized });
+    const byDate = new Map<string, FugleCandle>();
+    for (const candle of results.flatMap((r) => r.data)) {
+      if (candle.date && candle.date >= start && candle.open !== undefined) byDate.set(candle.date, candle);
+    }
+
+    // 404 代表該年份沒有資料（例如尚未上市），不算失敗
+    const failure = results.find((r) => r.failure && r.failure.status !== 404)?.failure;
+    if (byDate.size === 0) {
+      return failed(symbol, period, failure ?? { status: 404, error: 'No historical data returned' });
+    }
+
+    return NextResponse.json({
+      symbol,
+      period,
+      chartData: [...byDate.entries()]
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([date, candle]) => pick(candle, date)),
+      // 有一段抓不到時圖表會少資料，同樣要讓使用者知道
+      stale: Boolean(failure) || results.some((r) => r.stale),
+    });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Server exception';
-    console.error(`[API] TW Candles Fail for ${symbol}: ${message}`);
-    return NextResponse.json({ error: message }, { status: 502 });
+    console.error(`[API] TW candles failed for ${symbol}: ${err instanceof Error ? err.message : 'unknown'}`);
+    return NextResponse.json({ error: 'Chart service unavailable' }, { status: 502 });
   }
 }

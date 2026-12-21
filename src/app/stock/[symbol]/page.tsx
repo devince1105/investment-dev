@@ -127,7 +127,9 @@ export default function StockDetailPage() {
   const { data: quote, isLoading: isQuoteLoading } = useSWR(`/api/stock/${marketPrefix}/${symbol}`, fetcher, { refreshInterval: 60_000 });
   const { data: candleData, isLoading: isCandleLoading } = useSWR(
     `/api/stock/${marketPrefix}/${symbol}/candles?period=${period}`, 
-    fetcher
+    fetcher,
+    // 限流或中斷時每分鐘再試一次，恢復正常後就停止
+    { refreshInterval: (latest: any) => (latest?.error || latest?.stale ? 60_000 : 0) }
   );
 
   const chartData = useMemo(() => {
@@ -252,6 +254,9 @@ export default function StockDetailPage() {
           <div className="flex items-center gap-4">
              <h1 className="text-2xl font-black">{quote?.name || symbol} ({symbol})</h1>
              <div className="text-xs text-slate-500 uppercase tracking-widest font-black">資料時間：{dataTimeLabel}</div>
+             {(quote?.stale || candleData?.stale) && (
+               <div className="text-xs font-black px-2 py-0.5 rounded border border-amber-900/60 bg-amber-950/40 text-amber-400">延遲資料</div>
+             )}
           </div>
           <div className="flex items-center p-0.5 bg-slate-950 border border-slate-800 rounded">
             {[ {id:'1H',l:'5分'}, {id:'1D',l:'日'}, {id:'1W',l:'週'}, {id:'1M',l:'月'} ].map((p) => (

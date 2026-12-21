@@ -73,72 +73,9 @@ const US_STOCK_NAMES_CN: Record<string, string> = {
 };
 
 // ─────────────────────────────────────────────────────────────
-// Domain mapping for Clearbit logo API
-// ─────────────────────────────────────────────────────────────
-const US_COMPANY_DOMAINS: Record<string, string> = {
-  AAPL: 'apple.com',
-  MSFT: 'microsoft.com',
-  GOOG: 'google.com',
-  GOOGL: 'google.com',
-  AMZN: 'amazon.com',
-  TSLA: 'tesla.com',
-  NVDA: 'nvidia.com',
-  META: 'meta.com',
-  TSM: 'tsmc.com',
-  NFLX: 'netflix.com',
-  JPM: 'jpmorganchase.com',
-  V: 'visa.com',
-  MA: 'mastercard.com',
-  UNH: 'unitedhealthgroup.com',
-  HD: 'homedepot.com',
-  PG: 'pg.com',
-  JNJ: 'jnj.com',
-  XOM: 'exxonmobil.com',
-  CVX: 'chevron.com',
-  MCD: 'mcdonalds.com',
-  KO: 'coca-cola.com',
-  PEP: 'pepsico.com',
-  COST: 'costco.com',
-  WMT: 'walmart.com',
-  LLY: 'lilly.com',
-  ABBV: 'abbvie.com',
-  AVGO: 'broadcom.com',
-  ADBE: 'adobe.com',
-  CRM: 'salesforce.com',
-  ORCL: 'oracle.com',
-  AMD: 'amd.com',
-  QCOM: 'qualcomm.com',
-  TXN: 'ti.com',
-  INTC: 'intel.com',
-  MU: 'micron.com',
-  CSCO: 'cisco.com',
-  AMAT: 'appliedmaterials.com',
-  ASML: 'asml.com',
-  PYPL: 'paypal.com',
-  SNOW: 'snowflake.com',
-  PLTR: 'palantir.com',
-  COIN: 'coinbase.com',
-  SBUX: 'starbucks.com',
-  DIS: 'disney.com',
-  NOW: 'servicenow.com',
-  PANW: 'paloaltonetworks.com',
-  MSTR: 'microstrategy.com',
-  SMCI: 'supermicro.com',
-  ADP: 'adp.com',
-  SQ: 'block.xyz',
-  SHOP: 'shopify.com',
-  NET: 'cloudflare.com',
-  CRWD: 'crowdstrike.com',
-  ARM: 'arm.com',
-  U: 'unity.com',
-  MDB: 'mongodb.com',
-  DDOG: 'datadoghq.com',
-  ZS: 'zscaler.com',
-};
-
-// ─────────────────────────────────────────────────────────────
 // Logo fallbacks — high-quality Wikipedia / vendor SVGs
 // Used when SerpAPI's knowledge_graph doesn't expose a thumbnail.
+// 沒有列出的代號由 StockCard 顯示本地文字標記，不要放失效的外部網址。
 // ─────────────────────────────────────────────────────────────
 const US_LOGO_FALLBACKS: Record<string, string> = {
   AAPL: 'https://upload.wikimedia.org/wikipedia/commons/f/fa/Apple_logo_black.svg',
@@ -149,11 +86,8 @@ const US_LOGO_FALLBACKS: Record<string, string> = {
   TSLA: 'https://upload.wikimedia.org/wikipedia/commons/b/bd/Tesla_Motors.svg',
   NVDA: 'https://upload.wikimedia.org/wikipedia/sco/2/21/Nvidia_logo.svg',
   META: 'https://upload.wikimedia.org/wikipedia/commons/7/7b/Meta_Platforms_Inc._logo.svg',
-  TSM: 'https://upload.wikimedia.org/wikipedia/commons/4/45/TSMC_logo.svg',
   NFLX: 'https://upload.wikimedia.org/wikipedia/commons/0/08/Netflix_2015_logo.svg',
-  'BRK.B': 'https://upload.wikimedia.org/wikipedia/commons/thumb/6/6e/Berkshire_Hathaway_logo.svg/2560px-Berkshire_Hathaway_logo.svg.png',
   JPM: 'https://upload.wikimedia.org/wikipedia/commons/a/af/J_P_Morgan_Logo_2008_1.svg',
-  V: 'https://upload.wikimedia.org/wikipedia/commons/5/5e/Visa_Inc._logo.svg',
   MA: 'https://upload.wikimedia.org/wikipedia/commons/2/2a/Mastercard-logo.svg',
   UNH: 'https://upload.wikimedia.org/wikipedia/commons/0/07/UnitedHealth_Group_logo.svg',
   HD: 'https://upload.wikimedia.org/wikipedia/commons/5/5f/HD_logo.svg',
@@ -168,29 +102,21 @@ const US_LOGO_FALLBACKS: Record<string, string> = {
   WMT: 'https://upload.wikimedia.org/wikipedia/commons/c/ca/Walmart_logo.svg',
   LLY: 'https://upload.wikimedia.org/wikipedia/commons/f/f9/Eli_Lilly_and_Company.svg',
   ABBV: 'https://upload.wikimedia.org/wikipedia/commons/f/fa/AbbVie_logo.svg',
-  AVGO: 'https://upload.wikimedia.org/wikipedia/commons/6/6a/Broadcom_Inc._logo_%282018%29.svg',
   ADBE: 'https://upload.wikimedia.org/wikipedia/commons/6/6e/Adobe_Corporate_logo.svg',
   CRM: 'https://upload.wikimedia.org/wikipedia/commons/f/f9/Salesforce.com_logo.svg',
   ORCL: 'https://upload.wikimedia.org/wikipedia/commons/5/50/Oracle_logo.svg',
   AMD: 'https://upload.wikimedia.org/wikipedia/commons/7/7c/AMD_Logo.svg',
-  QCOM: 'https://upload.wikimedia.org/wikipedia/commons/4/44/Qualcomm-Logo.svg',
   TXN: 'https://upload.wikimedia.org/wikipedia/commons/6/68/Texas_Instruments_Logo.svg',
   INTC: 'https://upload.wikimedia.org/wikipedia/commons/8/8e/Intel_logo_%282006-2020%29.svg',
-  MU: 'https://upload.wikimedia.org/wikipedia/commons/c/c9/Micron_Technology_logo.svg',
   CSCO: 'https://upload.wikimedia.org/wikipedia/commons/0/08/Cisco_logo_blue_2016.svg',
   AMAT: 'https://upload.wikimedia.org/wikipedia/commons/3/3a/Applied_Materials_logo.svg',
-  ASML: 'https://upload.wikimedia.org/wikipedia/commons/2/22/ASML_Holding_N.V._logo.svg',
   PYPL: 'https://upload.wikimedia.org/wikipedia/commons/b/b5/PayPal.svg',
   SNOW: 'https://upload.wikimedia.org/wikipedia/commons/f/ff/Snowflake_Logo.svg',
-  PLTR: 'https://upload.wikimedia.org/wikipedia/commons/1/1e/Palantir_Technologies_logo.svg',
   COIN: 'https://upload.wikimedia.org/wikipedia/commons/1/1a/Coinbase.svg',
   SBUX: 'https://upload.wikimedia.org/wikipedia/en/d/d3/Starbucks_Corporation_Logo_2011.svg',
   DIS: 'https://upload.wikimedia.org/wikipedia/commons/6/6c/Walt_Disney_Studios_2023_logo.svg',
   // Missing / Newly added
   NOW: 'https://upload.wikimedia.org/wikipedia/commons/e/e0/ServiceNow_logo.svg',
-  PANW: 'https://upload.wikimedia.org/wikipedia/commons/2/29/Palo_Alto_Networks_logo.svg',
-  MSTR: 'https://upload.wikimedia.org/wikipedia/commons/2/22/MicroStrategy_logo.svg',
-  SMCI: 'https://upload.wikimedia.org/wikipedia/commons/6/67/Super_Micro_Computer_Logo.svg',
   ADP: 'https://upload.wikimedia.org/wikipedia/commons/4/4c/Automatic_Data_Processing_%28logo%29_2014.svg',
   SQ: 'https://upload.wikimedia.org/wikipedia/commons/3/30/Square%2C_Inc._logo.svg',
   SHOP: 'https://upload.wikimedia.org/wikipedia/commons/0/0e/Shopify_logo_2018.svg',
@@ -198,10 +124,6 @@ const US_LOGO_FALLBACKS: Record<string, string> = {
   CRWD: 'https://upload.wikimedia.org/wikipedia/commons/3/36/CrowdStrike_Logo.svg',
   ARM: 'https://upload.wikimedia.org/wikipedia/commons/b/b2/Arm_logo.svg',
   // ETFs
-  DIA: 'https://upload.wikimedia.org/wikipedia/commons/thumb/b/b6/State_Street_Corporation_logo.svg/1024px-State_Street_Corporation_logo.svg.png',
-  SPY: 'https://upload.wikimedia.org/wikipedia/commons/thumb/b/b6/State_Street_Corporation_logo.svg/1024px-State_Street_Corporation_logo.svg.png',
-  QQQ: 'https://upload.wikimedia.org/wikipedia/commons/9/9d/Invesco_Logo.svg',
-  VOO: 'https://upload.wikimedia.org/wikipedia/commons/d/d5/The_Vanguard_Group_Logo.svg',
   IWM: 'https://upload.wikimedia.org/wikipedia/commons/9/9a/BlackRock_wordmark.svg',
 };
 
@@ -498,7 +420,7 @@ function shapeQuote(data: any, symbol: string) {
     : null;
   const openPrice = parseNum(findStat(stats, 'Open')) ?? firstGraphPrice ?? previousClose ?? null;
 
-  // ── Logo priority: SerpAPI thumbnail → hardcoded fallback
+  // ── Logo priority: SerpAPI thumbnail → hardcoded fallback → null（本地文字標記）
   const serpLogo =
     kg.logo ||
     kg.image ||
@@ -507,9 +429,7 @@ function shapeQuote(data: any, symbol: string) {
     stockResult.thumbnail ||
     null;
   
-  const domain = US_COMPANY_DOMAINS[symbol];
-  const clearbitFallback = domain ? `https://logo.clearbit.com/${domain}` : null;
-  const logo = serpLogo || US_LOGO_FALLBACKS[symbol] || clearbitFallback || null;
+  const logo = serpLogo || US_LOGO_FALLBACKS[symbol] || null;
 
   // ── Display name: prefer our curated Chinese name, then SerpAPI
   const name =

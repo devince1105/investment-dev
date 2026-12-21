@@ -6,7 +6,6 @@ import {
   TrendingDown,
   Minus,
   RefreshCw,
-  BarChart2,
   AlertTriangle,
   X,
 } from 'lucide-react';
@@ -44,6 +43,20 @@ function fmtCap(value: number | null, marketType: 'TW' | 'US'): string {
   }
 }
 
+/** 當天只顯示時分，其他日期加上月日，例如週末看到的是週五收盤 */
+function fmtDataTime(iso: string): string {
+  const time = new Date(iso);
+  const options = { timeZone: 'Asia/Taipei', hour12: false } as const;
+  const day = (d: Date) => d.toLocaleDateString('zh-TW', { ...options, month: '2-digit', day: '2-digit' });
+  const clock = time.toLocaleTimeString('zh-TW', { ...options, hour: '2-digit', minute: '2-digit' });
+  return day(time) === day(new Date()) ? clock : `${day(time)} ${clock}`;
+}
+
+/** 沒有圖示或圖示載入失敗時的替代標記：取名稱的第一個字，不需要外部圖片 */
+function badgeText(symbol: string, name: string): string {
+  return name && name !== symbol ? [...name][0] : symbol.slice(0, 2);
+}
+
 export default function StockCard({ 
   symbol, 
   name, 
@@ -63,6 +76,9 @@ export default function StockCard({
       onDataUpdate(data);
     }
   }, [data, onDataUpdate]);
+
+  // 伺服器回傳舊資料，或這次更新失敗、畫面仍是上一次的報價
+  const isDelayed = Boolean(data?.stale || error);
 
   const changePercent = data?.changePercent ?? 0;
   const isUp = changePercent > 0;
@@ -115,7 +131,7 @@ export default function StockCard({
       <div className="flex items-start justify-between mb-4 relative z-10">
         <div className="flex items-center gap-4">
           <div 
-            className={`w-10 h-10 rounded flex items-center justify-center transition-all ${data?.logo && !imgError ? '' : 'bg-slate-900 border border-slate-800 p-2.5'}`} 
+            className={`w-10 h-10 rounded flex items-center justify-center transition-all ${data?.logo && !imgError ? '' : 'bg-slate-900 border border-slate-800'}`} 
             style={{ color: accentColor }}
           >
             {data?.logo && !imgError ? (
@@ -126,7 +142,9 @@ export default function StockCard({
                 onError={() => setImgError(true)}
               />
             ) : (
-              <BarChart2 size={18} strokeWidth={2.5} />
+              <span className="text-base font-black" aria-hidden="true">
+                {badgeText(symbol, data?.name ?? name)}
+              </span>
             )}
           </div>
           <div className="flex flex-col">
@@ -159,7 +177,7 @@ export default function StockCard({
 
       {isLoading ? (
         <LoadingSkeleton accentColor={accentColor} />
-      ) : error ? (
+      ) : error && !data ? (
         <ErrorState error={error} />
       ) : (
         <>
@@ -198,6 +216,20 @@ export default function StockCard({
               {fmtCap(data?.marketCap ?? null, marketType)}
             </span>
           </div>
+
+          {marketType === 'TW' && data && (
+            <div className="mt-2 flex items-center justify-between gap-2 relative z-10 text-xs font-bold text-slate-500">
+              <span className="tabular-nums">資料時間 {fmtDataTime(data.timestamp)}</span>
+              {isDelayed && (
+                <span
+                  className="px-1.5 py-0.5 rounded border border-amber-900/60 bg-amber-950/40 text-amber-400"
+                  title="資料來源暫時限流或中斷，顯示最近一次有效報價"
+                >
+                  延遲資料
+                </span>
+              )}
+            </div>
+          )}
         </>
       )}
     </div>
@@ -233,7 +265,11 @@ function ErrorState({ error }: { error: any }) {
       <AlertTriangle size={24} className="text-amber-500/50" />
       <div className="text-xs font-black uppercase tracking-widest text-slate-600">資料載入延遲</div>
       <div className="text-xs text-slate-700 max-w-[160px] leading-relaxed">
-        {error?.status === 404 ? '查無代碼' : '請確認網路連線'}
+        {error?.status === 404 || error?.status === 400
+          ? '查無代碼'
+          : error?.status === 429
+            ? '資料來源限流中，稍後自動重試'
+            : '請確認網路連線'}
       </div>
     </div>
   );

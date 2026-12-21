@@ -4,12 +4,19 @@ import { useState, useEffect } from 'react';
 import useSWR from 'swr';
 import { StockQuote } from '@/types/stock';
 
+const MAX_RETRIES = 5;
+
+class QuoteError extends Error {
+  constructor(message: string, readonly status: number, readonly retryAfterMs: number) {
+    super(message);
+  }
+}
+
 const fetcher = async (url: string): Promise<StockQuote> => {
   const res = await fetch(url);
   if (!res.ok) {
-    const error = new Error(`HTTP ${res.status}: ${res.statusText}`);
-    (error as any).status = res.status;
-    throw error;
+    const retryAfterMs = (Number(res.headers.get('Retry-After')) || 0) * 1000;
+    throw new QuoteError(`HTTP ${res.status}: ${res.statusText}`, res.status, retryAfterMs);
   }
   return res.json();
 };
@@ -30,20 +37,19 @@ export function useTaiwanStock(symbol: string, options: UseTaiwanStockOptions = 
     }
   }, [staggerIndex]);
 
-  const { data, error, isLoading, isValidating, mutate } = useSWR<StockQuote>(
+  const { data, error, isLoading, isValidating, mutate } = useSWR<StockQuote, QuoteError>(
     (symbol && isReady) ? `/api/stock/tw/${symbol}` : null,
     fetcher,
     {
       refreshInterval,
       revalidateOnFocus: true,
       revalidateOnReconnect: true,
-      // Retry with exponential backoff
-      onErrorRetry: (err: any, _key, _config, revalidate, { retryCount }) => {
-        if (err.status === 404 || err.status === 500) return;
-        if (retryCount >= 5) return;
-        const delay = err.status === 429 
-          ? Math.pow(2, retryCount) * 2000 + Math.random() * 1000 
-          : Math.pow(2, retryCount) * 1000;
+      // 指數退避重試，次數有上限，而且不早於伺服器要求的 Retry-After
+      onErrorRetry: (err, _key, _config, revalidate, { retryCount }) => {
+        if (err.status === 400 || err.status === 404 || err.status === 500) return;
+        if (retryCount > MAX_RETRIES) return;
+        const backoff = Math.pow(2, retryCount) * 1000;
+        const delay = Math.max(backoff, err.retryAfterMs ?? 0) + Math.random() * 1000;
         setTimeout(() => revalidate({ retryCount }), delay);
       },
     }

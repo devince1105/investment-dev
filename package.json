@@ -9,7 +9,8 @@
     "cf:preview": "pnpm cf:build && wrangler dev",
     "cf:deploy": "pnpm cf:build && opennextjs-cloudflare deploy",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --test \"test/*.test.ts\""
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

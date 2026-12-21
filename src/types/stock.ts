@@ -13,7 +13,13 @@ export interface StockQuote {
   /** e.g. "NYSE", "NASDAQ", "NYSEARCA" — returned by the US API route. */
   exchange?: string | null;
   marketCap?: number | null;
+  /** 交易所的資料時間 */
   timestamp: string;
+  /** 伺服器向資料商取得的時間（只有台股） */
+  fetchedAt?: string;
+  /** 上游限流或中斷，這是最近一次有效的資料 */
+  stale?: boolean;
+  staleReason?: 'rate_limited' | 'upstream_error' | null;
   isMock: boolean;
   error?: string;
 }
