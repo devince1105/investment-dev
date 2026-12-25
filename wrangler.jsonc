@@ -2,7 +2,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "investment-dev",
-  "main": ".open-next/worker.js",
+  "main": "worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {
@@ -13,5 +13,10 @@
   "r2_buckets": [
     { "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "investment-dev-opennext-cache" }
   ],
+  // Fugle 閘道：報價快取、請求合併與額度控管。刪除或改名 class 要另外加 migration
+  "durable_objects": {
+    "bindings": [{ "name": "FUGLE_GATEWAY", "class_name": "FugleGatewayDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FugleGatewayDO"] }],
   "observability": { "enabled": true }
 }

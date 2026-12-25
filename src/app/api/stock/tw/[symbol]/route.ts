@@ -1,70 +1,70 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getIssuedShares } from '@/lib/twShares';
+import { getMarketData, normalizeTwSymbol } from '@/server/marketData';
 
 export const dynamic = 'force-dynamic';
 
-const TW_STOCK_LOGOS: Record<string, string> = {
-  '2330': 'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/TSMC_logo.svg/512px-TSMC_logo.svg.png',
-  '2317': 'https://upload.wikimedia.org/wikipedia/commons/thumb/b/be/Foxconn-logo.svg/512px-Foxconn-logo.svg.png',
-  '2454': 'https://upload.wikimedia.org/wikipedia/zh/thumb/d/d4/MediaTek_logo.svg/512px-MediaTek_logo.svg.png',
-  '2308': 'https://upload.wikimedia.org/wikipedia/en/thumb/8/87/Delta_Electronics_Logo.svg/1024px-Delta_Electronics_Logo.svg.png',
-  '2303': 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/1a/UMC_Logo.svg/512px-UMC_Logo.svg.png',
-  '2603': 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/11/Evergreen_Group.svg/512px-Evergreen_Group.svg.png',
-  '2609': 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a2/Yang_Ming_Logo_2014.svg/512px-Yang_Ming_Logo_2014.svg.png',
-  '2881': 'https://upload.wikimedia.org/wikipedia/zh/thumb/9/9f/Fubon_Group_logo.svg/512px-Fubon_Group_logo.svg.png',
-  '2882': 'https://upload.wikimedia.org/wikipedia/commons/d/df/Cathay_Financial_Holding_Company_Logo.svg',
-  '5880': 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a4/Taiwan_Cooperative_Bank_logo.svg/512px-Taiwan_Cooperative_Bank_logo.svg.png',
-  '2412': 'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/Chunghwa_Telecom_logo.svg/512px-Chunghwa_Telecom_logo.svg.png',
-  '0050': 'https://www.yuantaetfs.com/api/Asset/Icon/0050.png',
-  '0056': 'https://www.yuantaetfs.com/api/Asset/Icon/0056.png',
-  '3711': 'https://upload.wikimedia.org/wikipedia/en/2/23/ASE_Technology_Holding_logo.png'
-};
+// 前端每 60 秒更新一次。45 秒讓不同訪客共用同一份報價，資料也不會落後太多
+const QUOTE_TTL_MS = 45_000;
+
+/** Fugle 的時間是微秒 */
+function microsToIso(value: unknown): string | null {
+  return typeof value === 'number' && value > 0 ? new Date(value / 1000).toISOString() : null;
+}
 
 export async function GET(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ symbol: string }> }
 ) {
-  const { symbol: rawSymbol } = await params;
-  const symbol = rawSymbol.toUpperCase();
-  const apiKey = process.env.FUGLE_API_KEY;
-
-  if (!apiKey) {
-    return NextResponse.json({ error: 'FUGLE_API_KEY is not configured' }, { status: 500 });
-  }
+  const symbol = normalizeTwSymbol((await params).symbol);
+  if (!symbol) return NextResponse.json({ error: 'Invalid symbol' }, { status: 400 });
 
   try {
-    const quoteUrl = `https://api.fugle.tw/marketdata/v1.0/stock/intraday/quote/${symbol}`;
-    const quoteRes = await fetch(quoteUrl, { headers: { 'X-API-KEY': apiKey }, cache: 'no-store' });
+    const { result, issuedShares } = await getMarketData().fetchQuote(symbol, {
+      category: 'intraday',
+      path: `intraday/quote/${symbol}`,
+      ttlMs: QUOTE_TTL_MS,
+    });
 
-    if (!quoteRes.ok) return NextResponse.json({ error: `Fugle error: ${quoteRes.status}` }, { status: quoteRes.status });
+    if (!result.ok) {
+      return NextResponse.json(
+        { error: result.error },
+        {
+          status: result.status,
+          headers: result.retryAfterSec ? { 'Retry-After': String(result.retryAfterSec) } : undefined,
+        }
+      );
+    }
 
-    const qData = await quoteRes.json();
-    
-    // Normalize symbol for logo lookup (e.g., 2330.tw -> 2330)
-    const lookupKey = symbol.split('.')[0];
+    const quote = JSON.parse(result.body);
+    const fetchedAt = new Date(result.fetchedAt).toISOString();
 
     // 總市值 = 已發行股數（ETF 為發行單位數）× 現價（盤前沒有成交價時用昨收）
-    const issuedShares = await getIssuedShares(lookupKey);
-    const capPrice = qData.lastPrice ?? qData.previousClose ?? null;
+    const capPrice = quote.lastPrice ?? quote.previousClose ?? null;
     const marketCap = issuedShares && capPrice ? issuedShares * capPrice : null;
 
-    return NextResponse.json({
-      symbol: qData.symbol ?? symbol,
-      name: qData.name ?? symbol,
-      logo: TW_STOCK_LOGOS[lookupKey] || null,
-      lastPrice: qData.lastPrice ?? null,
-      openPrice: qData.openPrice ?? null,
-      highPrice: qData.highPrice ?? null,
-      lowPrice: qData.lowPrice ?? null,
-      previousClose: qData.previousClose ?? null,
-      change: qData.change ?? null,
-      changePercent: qData.changePercent ?? null,
-      marketCap,
-      timestamp: qData.updatedAt ?? qData.time ?? new Date().toISOString()
-    });
+    return NextResponse.json(
+      {
+        symbol: quote.symbol ?? symbol,
+        name: quote.name ?? symbol,
+        logo: null,
+        lastPrice: quote.lastPrice ?? null,
+        openPrice: quote.openPrice ?? null,
+        highPrice: quote.highPrice ?? null,
+        lowPrice: quote.lowPrice ?? null,
+        previousClose: quote.previousClose ?? null,
+        change: quote.change ?? null,
+        changePercent: quote.changePercent ?? null,
+        marketCap,
+        // 交易所的資料時間；fetchedAt 是我們向 Fugle 取得的時間
+        timestamp: microsToIso(quote.lastUpdated) ?? fetchedAt,
+        fetchedAt,
+        stale: result.cache === 'STALE',
+        staleReason: result.staleReason ?? null,
+      },
+      { headers: { 'X-Cache': result.cache } }
+    );
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Server exception';
-    console.error(`[API] TW Data Fail for ${symbol}: ${message}`);
-    return NextResponse.json({ error: message }, { status: 502 });
+    console.error(`[API] TW quote failed for ${symbol}: ${err instanceof Error ? err.message : 'unknown'}`);
+    return NextResponse.json({ error: 'Quote service unavailable' }, { status: 502 });
   }
 }
